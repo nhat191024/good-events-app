@@ -317,6 +317,8 @@ class AppTranslations extends Translations {
           'Quý khách vui lòng chờ phản hồi trong ít phút.',
       'booking_submitted_notice_button': 'Đã hiểu',
       'booking_success': 'Đặt lịch thành công!',
+      'booking_status_unknown':
+          'Chưa xác nhận được đơn đã tạo hay chưa. Vui lòng kiểm tra danh sách đơn trước khi đặt lại.',
       'please_wait': 'Vui lòng chờ...',
       'event_type_custom': 'Khác',
       'event_type_wedding': 'Tiệc cưới',
@@ -1356,6 +1358,8 @@ class AppTranslations extends Translations {
           'Please wait a few minutes for a response.',
       'booking_submitted_notice_button': 'Got it',
       'booking_success': 'Booking successful!',
+      'booking_status_unknown':
+          'We could not confirm whether your order was created. Please check your orders before booking again.',
       'please_wait': 'Please wait...',
       'event_type_custom': 'Others',
       'event_type_wedding': 'Wedding',
