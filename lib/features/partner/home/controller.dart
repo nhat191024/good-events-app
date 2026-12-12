@@ -136,6 +136,12 @@ class PartnerHomeController extends GetxController {
         .toString();
   }
 
+  /// [total] is the server's count of pending bills, so it replaces the counter
+  /// instead of adjusting it.
+  void syncWaitingBillCount(int total) {
+    waitingBillCount.value = total.toString();
+  }
+
   void updateShowDataOnCancelAccept() {
     final currentWaiting = int.tryParse(waitingBillCount.value) ?? 0;
 

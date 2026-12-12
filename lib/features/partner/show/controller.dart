@@ -33,10 +33,6 @@ class ShowController extends GetxController
       filterDate.value != 'all' ||
       filterSort.value != 'date_asc';
 
-  final filteredNewBills = <ShowBill>[].obs;
-  final filteredUpcomingBills = <ShowBill>[].obs;
-  final filteredHistoryBills = <ShowBill>[].obs;
-
   late TabController tabController;
   final _tabInitialized = [false, false, false];
 
@@ -46,6 +42,7 @@ class ShowController extends GetxController
   final isLoadMore = false.obs;
   int _newPage = 1;
   int _newLastPage = 1;
+  int _newGeneration = 0;
 
   // --- Upcoming tab (status: confirmed) ---
   final ScrollController upcomingScrollController = ScrollController();
@@ -54,6 +51,7 @@ class ShowController extends GetxController
   final isUpcomingLoadMore = false.obs;
   int _upcomingPage = 1;
   int _upcomingLastPage = 1;
+  int _upcomingGeneration = 0;
 
   // --- History tab (status: history) ---
   final ScrollController historyScrollController = ScrollController();
@@ -62,13 +60,14 @@ class ShowController extends GetxController
   final isHistoryLoadMore = false.obs;
   int _historyPage = 1;
   int _historyLastPage = 1;
+  int _historyGeneration = 0;
 
   @override
   void onInit() {
     super.onInit();
     tabController = TabController(length: 3, vsync: this);
     tabController.addListener(_onTabChanged);
-    _fetchNewBills(reset: true);
+    _fetchNewBills();
     _tabInitialized[0] = true;
 
     scrollController.addListener(_onScroll);
@@ -81,11 +80,7 @@ class ShowController extends GetxController
     final index = tabController.index;
     if (_tabInitialized[index]) return;
     _tabInitialized[index] = true;
-    if (index == 1) {
-      _fetchUpcomingBills(reset: true);
-    } else if (index == 2) {
-      _fetchHistoryBills(reset: true);
-    }
+    _reloadTab(index);
   }
 
   void switchTab(int index) {
@@ -95,18 +90,14 @@ class ShowController extends GetxController
   Future<void> refreshData() async {
     final index = tabController.index;
     _tabInitialized[index] = true;
-    if (isFilterActive) {
-      await _applyFilterForTab(index);
-      return;
-    }
-    if (index == 0) {
-      await _fetchNewBills(reset: true);
-    } else if (index == 1) {
-      await _fetchUpcomingBills(reset: true);
-    } else if (index == 2) {
-      await _fetchHistoryBills(reset: true);
-    }
+    await _reloadTab(index);
   }
+
+  Future<void> _reloadTab(int index) => switch (index) {
+    0 => _fetchNewBills(),
+    1 => _fetchUpcomingBills(),
+    _ => _fetchHistoryBills(),
+  };
 
   // ─── Filter Logic ────────────────────────────────────────────────────────────
 
@@ -118,146 +109,42 @@ class ShowController extends GetxController
     filterSearch.value = search;
     filterDate.value = dateFilter;
     filterSort.value = sort;
-    await _applyFilterForTab(tabController.index);
+    await _reloadLoadedTabs();
   }
 
   Future<void> clearFilter() async {
+    if (!isFilterActive) return;
     filterSearch.value = '';
     filterDate.value = 'all';
     filterSort.value = 'date_asc';
-    filteredNewBills.clear();
-    filteredUpcomingBills.clear();
-    filteredHistoryBills.clear();
+    await _reloadLoadedTabs();
   }
 
-  List<ShowBill> _filterLocally(List<ShowBill> source) {
-    var result = List<ShowBill>.from(source);
-
-    final q = filterSearch.value.toLowerCase().trim();
-    if (q.isNotEmpty) {
-      result = result
-          .where(
-            (b) =>
-                b.code.toLowerCase().contains(q) ||
-                b.clientName.toLowerCase().contains(q) ||
-                b.event.toLowerCase().contains(q) ||
-                b.category.toLowerCase().contains(q) ||
-                b.address.toLowerCase().contains(q),
-          )
-          .toList();
-    }
-
-    if (filterDate.value != 'all') {
-      final now = DateTime.now();
-      result = result.where((b) {
-        final date = DateTime.tryParse(b.date);
-        if (date == null) return false;
-        switch (filterDate.value) {
-          case 'today':
-            return date.year == now.year &&
-                date.month == now.month &&
-                date.day == now.day;
-          case 'this_week':
-            final start = now.subtract(Duration(days: now.weekday - 1));
-            final end = start.add(const Duration(days: 6));
-            return !date.isBefore(
-                  DateTime(start.year, start.month, start.day),
-                ) &&
-                !date.isAfter(DateTime(end.year, end.month, end.day, 23, 59));
-          case 'this_month':
-            return date.year == now.year && date.month == now.month;
-          default:
-            return true;
-        }
-      }).toList();
-    }
-
-    switch (filterSort.value) {
-      case 'date_desc':
-        result.sort((a, b) => b.date.compareTo(a.date));
-        break;
-      case 'price_asc':
-        result.sort((a, b) => a.finalTotal.compareTo(b.finalTotal));
-        break;
-      case 'price_desc':
-        result.sort((a, b) => b.finalTotal.compareTo(a.finalTotal));
-        break;
-      default: // date_asc
-        result.sort((a, b) => a.date.compareTo(b.date));
-        break;
-    }
-
-    return result;
+  /// Every tab that already holds data must be refetched when the filter changes.
+  /// Tabs not visited yet pick up the filter on their first load.
+  Future<void> _reloadLoadedTabs() async {
+    _tabInitialized[tabController.index] = true;
+    await Future.wait([
+      for (var index = 0; index < _tabInitialized.length; index++)
+        if (_tabInitialized[index]) _reloadTab(index),
+    ]);
   }
 
-  Future<void> _applyFilterForTab(int index) async {
-    final String status;
-    final List<ShowBill> source;
-    if (index == 0) {
-      status = 'pending';
-      source = newBills;
-    } else if (index == 1) {
-      status = 'confirmed';
-      source = upcomingBills;
-    } else {
-      status = 'history';
-      source = historyBills;
-    }
-
-    final localResult = _filterLocally(source);
-    if (localResult.isNotEmpty) {
-      if (index == 0) {
-        filteredNewBills.value = localResult;
-      } else if (index == 1) {
-        filteredUpcomingBills.value = localResult;
-      } else {
-        filteredHistoryBills.value = localResult;
-      }
-      return;
-    }
-
-    // No local match → call API with filter params
-    if (index == 0) {
-      isLoading.value = true;
-    } else if (index == 1) {
-      isUpcomingLoading.value = true;
-    } else {
-      isHistoryLoading.value = true;
-    }
-
-    try {
-      final response = await _repository.getBills(
-        status: status,
-        search: filterSearch.value.isEmpty ? null : filterSearch.value,
-        dateFilter: filterDate.value,
-        sort: filterSort.value,
-        page: 1,
-      );
-      if (index == 0) {
-        filteredNewBills.value = response.bills;
-      } else if (index == 1) {
-        filteredUpcomingBills.value = response.bills;
-      } else {
-        filteredHistoryBills.value = response.bills;
-      }
-    } catch (e) {
-      Get.snackbar('error'.tr, 'load_data_failed'.tr);
-      logger.e('[Show] [Filter] API filter error: $e');
-    } finally {
-      if (index == 0) {
-        isLoading.value = false;
-      } else if (index == 1) {
-        isUpcomingLoading.value = false;
-      } else {
-        isHistoryLoading.value = false;
-      }
-    }
+  /// Filtering runs on the server so that matches on unloaded pages are included.
+  Future<ShowBillsResponse> _getBills(String status, int page) {
+    return _repository.getBills(
+      status: status,
+      search: filterSearch.value,
+      dateFilter: filterDate.value,
+      sort: filterSort.value,
+      page: page,
+    );
   }
 
   // ─── New Tab ────────────────────────────────────────────────────────────────
 
-  Future<void> refreshNewBills() => _fetchNewBills(reset: true);
-  Future<void> refreshUpcomingBills() => _fetchUpcomingBills(reset: true);
+  Future<void> refreshNewBills() => _fetchNewBills();
+  Future<void> refreshUpcomingBills() => _fetchUpcomingBills();
 
   Future<void> syncUpcomingBillsToCalendar() async {
     if (isSyncingCalendar.value) return;
@@ -300,37 +187,30 @@ class ShowController extends GetxController
     }
   }
 
-  Future<void> _fetchNewBills({bool reset = false}) async {
-    final oldCount = reset ? newBills.length : null;
-
-    if (reset) {
-      _newPage = 1;
-      _newLastPage = 1;
-      newBills.clear();
-      isLoading.value = true;
-    }
+  Future<void> _fetchNewBills() async {
+    final generation = ++_newGeneration;
+    _newPage = 1;
+    _newLastPage = 1;
+    newBills.clear();
+    isLoadMore.value = false;
+    isLoading.value = true;
 
     try {
-      final response = await _repository.getBills(
-        status: 'pending',
-        page: _newPage,
-      );
+      final response = await _getBills('pending', _newPage);
+      if (generation != _newGeneration) return;
       _newLastPage = response.meta.lastPage;
       newBills.addAll(response.bills);
 
-      if (oldCount != null && Get.isRegistered<PartnerHomeController>()) {
-        final diff = oldCount - newBills.length;
-
-        if (diff > 0) {
-          Get.find<PartnerHomeController>().updateShowDataOnConfirmedByClient(
-            count: diff,
-          );
-          logger.i(
-            '[Show] [NewBills] $diff bill(s) moved to waiting confirmation',
-          );
-        }
+      // A search or date filter narrows the total, so it is not the waiting count.
+      if (filterSearch.value.isEmpty &&
+          filterDate.value == 'all' &&
+          Get.isRegistered<PartnerHomeController>()) {
+        Get.find<PartnerHomeController>().syncWaitingBillCount(
+          response.meta.total,
+        );
       }
     } catch (error, stackTrace) {
+      if (generation != _newGeneration) return;
       Get.snackbar('error'.tr, 'load_data_failed'.tr);
       logger.e(
         'Failed to load new bills',
@@ -338,7 +218,7 @@ class ShowController extends GetxController
         stackTrace: stackTrace,
       );
     } finally {
-      isLoading.value = false;
+      if (generation == _newGeneration) isLoading.value = false;
     }
   }
 
@@ -352,43 +232,42 @@ class ShowController extends GetxController
   }
 
   Future<void> loadMore() async {
+    final generation = _newGeneration;
     isLoadMore.value = true;
     _newPage++;
     try {
-      final response = await _repository.getBills(
-        status: 'pending',
-        page: _newPage,
-      );
+      final response = await _getBills('pending', _newPage);
+      if (generation != _newGeneration) return;
       _newLastPage = response.meta.lastPage;
       newBills.addAll(response.bills);
     } catch (e) {
-      _newPage--;
+      if (generation == _newGeneration) _newPage--;
     } finally {
-      isLoadMore.value = false;
+      if (generation == _newGeneration) isLoadMore.value = false;
     }
   }
 
   // ─── Upcoming Tab ────────────────────────────────────────────────────────────
 
-  Future<void> _fetchUpcomingBills({bool reset = false}) async {
-    if (reset) {
-      _upcomingPage = 1;
-      _upcomingLastPage = 1;
-      upcomingBills.clear();
-      isUpcomingLoading.value = true;
-    }
+  Future<void> _fetchUpcomingBills() async {
+    final generation = ++_upcomingGeneration;
+    _upcomingPage = 1;
+    _upcomingLastPage = 1;
+    upcomingBills.clear();
+    isUpcomingLoadMore.value = false;
+    isUpcomingLoading.value = true;
+
     try {
-      final response = await _repository.getBills(
-        status: 'confirmed',
-        page: _upcomingPage,
-      );
+      final response = await _getBills('confirmed', _upcomingPage);
+      if (generation != _upcomingGeneration) return;
       _upcomingLastPage = response.meta.lastPage;
       upcomingBills.addAll(response.bills);
     } catch (e) {
+      if (generation != _upcomingGeneration) return;
       Get.snackbar('error'.tr, 'load_data_failed'.tr);
       logger.e('Failed to load upcoming bills: $e');
     } finally {
-      isUpcomingLoading.value = false;
+      if (generation == _upcomingGeneration) isUpcomingLoading.value = false;
     }
   }
 
@@ -402,43 +281,42 @@ class ShowController extends GetxController
   }
 
   Future<void> loadMoreUpcoming() async {
+    final generation = _upcomingGeneration;
     isUpcomingLoadMore.value = true;
     _upcomingPage++;
     try {
-      final response = await _repository.getBills(
-        status: 'confirmed',
-        page: _upcomingPage,
-      );
+      final response = await _getBills('confirmed', _upcomingPage);
+      if (generation != _upcomingGeneration) return;
       _upcomingLastPage = response.meta.lastPage;
       upcomingBills.addAll(response.bills);
     } catch (e) {
-      _upcomingPage--;
+      if (generation == _upcomingGeneration) _upcomingPage--;
     } finally {
-      isUpcomingLoadMore.value = false;
+      if (generation == _upcomingGeneration) isUpcomingLoadMore.value = false;
     }
   }
 
   // ─── History Tab ─────────────────────────────────────────────────────────────
 
-  Future<void> _fetchHistoryBills({bool reset = false}) async {
-    if (reset) {
-      _historyPage = 1;
-      _historyLastPage = 1;
-      historyBills.clear();
-      isHistoryLoading.value = true;
-    }
+  Future<void> _fetchHistoryBills() async {
+    final generation = ++_historyGeneration;
+    _historyPage = 1;
+    _historyLastPage = 1;
+    historyBills.clear();
+    isHistoryLoadMore.value = false;
+    isHistoryLoading.value = true;
+
     try {
-      final response = await _repository.getBills(
-        status: 'history',
-        page: _historyPage,
-      );
+      final response = await _getBills('history', _historyPage);
+      if (generation != _historyGeneration) return;
       _historyLastPage = response.meta.lastPage;
       historyBills.addAll(response.bills);
     } catch (e) {
+      if (generation != _historyGeneration) return;
       Get.snackbar('error'.tr, 'load_data_failed'.tr);
       logger.e('Failed to load history bills: $e');
     } finally {
-      isHistoryLoading.value = false;
+      if (generation == _historyGeneration) isHistoryLoading.value = false;
     }
   }
 
@@ -452,19 +330,18 @@ class ShowController extends GetxController
   }
 
   Future<void> loadMoreHistory() async {
+    final generation = _historyGeneration;
     isHistoryLoadMore.value = true;
     _historyPage++;
     try {
-      final response = await _repository.getBills(
-        status: 'history',
-        page: _historyPage,
-      );
+      final response = await _getBills('history', _historyPage);
+      if (generation != _historyGeneration) return;
       _historyLastPage = response.meta.lastPage;
       historyBills.addAll(response.bills);
     } catch (e) {
-      _historyPage--;
+      if (generation == _historyGeneration) _historyPage--;
     } finally {
-      isHistoryLoadMore.value = false;
+      if (generation == _historyGeneration) isHistoryLoadMore.value = false;
     }
   }
 
@@ -527,7 +404,7 @@ class ShowController extends GetxController
         upcomingBills.removeAt(index);
         historyBills.insert(0, completedBill);
       } else {
-        await _fetchHistoryBills(reset: true);
+        await _fetchHistoryBills();
       }
       AppSnackbar.showSuccess(message: 'complete_bill_success'.tr);
     } on DioException catch (e) {
@@ -541,7 +418,7 @@ class ShowController extends GetxController
       final message = e.response?.data?['message'] as String?;
       if (statusCode == 403) {
         logger.e('[Show] [CompleteBill] 403 Forbidden: $e');
-        await _fetchUpcomingBills(reset: true);
+        await _fetchUpcomingBills();
       } else if (statusCode == 422 &&
           message != null &&
           message.toLowerCase().contains('balance')) {
@@ -602,11 +479,11 @@ class ShowController extends GetxController
         AppSnackbar.showError(message: 'load_data_failed'.tr);
       }
       logger.e('[Show] [MarkInJob] Error $statusCode: $e');
-      await _fetchUpcomingBills(reset: true);
+      await _fetchUpcomingBills();
     } catch (e) {
       AppSnackbar.showError(message: 'load_data_failed'.tr);
       logger.e('[Show] [MarkInJob] Unexpected error: $e');
-      await _fetchUpcomingBills(reset: true);
+      await _fetchUpcomingBills();
     } finally {
       isLoading.value = false;
     }
@@ -650,7 +527,6 @@ class ShowController extends GetxController
       }
 
       newBills.removeWhere((b) => b.id == billId);
-      filteredNewBills.removeWhere((b) => b.id == billId);
 
       if (Get.isRegistered<PartnerHomeController>()) {
         Get.find<PartnerHomeController>().updateShowDataOnCancelAccept();
