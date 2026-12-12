@@ -83,6 +83,13 @@ class HandleNotificationTerminatedTap {
       key: LocalStorageKeys.pendingPartnerShowTabIndex,
       value: '1',
     );
+    final billId = data['bill_id']?.toString();
+    if (billId != null) {
+      StorageService.writeStringData(
+        key: LocalStorageKeys.pendingPartnerShowBillId,
+        value: billId,
+      );
+    }
     logger.i(
       '[HandleNotificationTerminatedTap] Saved pendingPartnerTabIndex=1, pendingPartnerShowTabIndex=1',
     );

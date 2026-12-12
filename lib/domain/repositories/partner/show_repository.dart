@@ -12,6 +12,8 @@ abstract class ShowRepository {
     int perPage = 5,
   });
 
+  Future<String?> getBillCode(int billId);
+
   Future<bool> markInJob(int billId, XFile image);
 
   Future<bool> completeBill(int billId, XFile image);

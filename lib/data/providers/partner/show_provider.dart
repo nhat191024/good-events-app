@@ -44,6 +44,15 @@ class ShowProvider {
     }
   }
 
+  Future<String?> getBillCode(int billId) async {
+    final response = await _apiService.dio.get(
+      AppUrl.partnerBillDetail(billId),
+    );
+    final body = response.data;
+    final bill = body is Map ? body['bill'] : null;
+    return bill is Map ? bill['code']?.toString() : null;
+  }
+
   Future<bool> markInJob(int billId, XFile image) async {
     final formData = FormData.fromMap({
       'arrival_photo': await MultipartFile.fromFile(

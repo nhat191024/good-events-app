@@ -120,6 +120,38 @@ class ShowController extends GetxController
     await _reloadLoadedTabs();
   }
 
+  /// Narrows My Show to the bill a notification is about.
+  ///
+  /// The list search matches bill codes while push payloads only carry the bill
+  /// id, so the code is looked up first when the notification does not name it.
+  Future<void> focusBill({int? billId, String? billCode}) async {
+    var code = billCode;
+    if (code == null && billId != null) {
+      try {
+        code = await _repository.getBillCode(billId);
+      } catch (error) {
+        logger.w('[Show] Unable to look up bill $billId: $error');
+      }
+    }
+    if (isClosed) return;
+
+    switchTab(1);
+    if (code == null) {
+      await refreshUpcomingBills();
+      return;
+    }
+
+    await applyFilter(search: code, dateFilter: 'all', sort: filterSort.value);
+
+    // A bill that has already finished lives in the history tab.
+    if (!isClosed &&
+        upcomingBills.isEmpty &&
+        filterSearch.value == code &&
+        tabController.index == 1) {
+      switchTab(2);
+    }
+  }
+
   /// Every tab that already holds data must be refetched when the filter changes.
   /// Tabs not visited yet pick up the filter on their first load.
   Future<void> _reloadLoadedTabs() async {

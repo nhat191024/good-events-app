@@ -95,9 +95,13 @@ class PartnerBottomNavigationController extends GetxController {
     final args = Get.arguments;
     int? initialIndex;
     int? initialShowTabIndex;
+    int? showBillId;
     String? pendingRoute;
 
     if (args is Map) {
+      if (args['showBillId'] is int) {
+        showBillId = args['showBillId'] as int;
+      }
       if (args['initialIndex'] is int) {
         initialIndex = args['initialIndex'] as int;
       }
@@ -116,6 +120,15 @@ class PartnerBottomNavigationController extends GetxController {
       )?.toString();
 
       if (pendingIndex != null) {
+        showBillId = int.tryParse(
+          StorageService.readData(
+                key: LocalStorageKeys.pendingPartnerShowBillId,
+              )?.toString() ??
+              '',
+        );
+        StorageService.removeData(
+          key: LocalStorageKeys.pendingPartnerShowBillId,
+        );
         StorageService.removeData(key: LocalStorageKeys.pendingPartnerTabIndex);
         StorageService.removeData(
           key: LocalStorageKeys.pendingPartnerShowTabIndex,
@@ -144,7 +157,11 @@ class PartnerBottomNavigationController extends GetxController {
         initialShowTabIndex <= 2) {
       Future.microtask(() {
         if (Get.isRegistered<ShowController>()) {
-          Get.find<ShowController>().switchTab(initialShowTabIndex!);
+          final showController = Get.find<ShowController>();
+          showController.switchTab(initialShowTabIndex!);
+          if (showBillId != null) {
+            showController.focusBill(billId: showBillId);
+          }
         }
       });
     }
