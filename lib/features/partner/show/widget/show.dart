@@ -517,7 +517,7 @@ class Show extends StatelessWidget {
                               onTap: () => {
                                 Get.isRegistered<MessageController>()
                                     ? Get.find<MessageController>()
-                                          .openThreadFromMyShow(billId)
+                                          .openThreadByBill(billId)
                                     : Get.snackbar('error'.tr, 'error'.tr),
                               },
                               child: Container(
@@ -531,10 +531,24 @@ class Show extends StatelessWidget {
                                     color: context.fTheme.colors.border,
                                   ),
                                 ),
-                                child: Icon(
-                                  FIcons.messageCircleMore,
-                                  size: 16,
-                                  color: context.fTheme.colors.foreground,
+                                child: Obx(
+                                  () =>
+                                      Get.find<MessageController>()
+                                              .resolvingBillId
+                                              .value ==
+                                          billId
+                                      ? const Padding(
+                                          padding: EdgeInsets.all(10),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : Icon(
+                                          FIcons.messageCircleMore,
+                                          size: 16,
+                                          color:
+                                              context.fTheme.colors.foreground,
+                                        ),
                                 ),
                               ),
                             ),
